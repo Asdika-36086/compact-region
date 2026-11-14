@@ -100,4 +100,28 @@ check('fragment keeps its slot and is flagged', fragmentSlots.slots.map((s) => (
 ])
 check('fragment is not hidden', fragmentSlots.hidden, [])
 
+// 一个轮次的正文被压缩掉之后，表面上只剩 turn/start、turn/end 这类框架行。
+// 聊天里不会渲染它们，所以它既看不见也点不到：不能算格子，只能算隐藏。
+const frameOnlyEvents = [
+  { type: 'turn/start', seq: 0, data: { turn: 1 } },
+  { type: 'user/message', seq: 1, data: { role: 'user', content: [{ type: 'text', text: 'q1' }] } },
+  { type: 'turn/end', seq: 2, data: { turn: 1 } },
+  { type: 'turn/start', seq: 3, data: { turn: 2 } },
+  { type: 'user/message', seq: 4, data: { role: 'user', content: [{ type: 'text', text: 'q2' }] } },
+  { type: 'turn/end', seq: 5, data: { turn: 2 } },
+  { type: 'turn/start', seq: 6, data: { turn: 3 } },
+  { type: 'user/message', seq: 7, data: { role: 'user', content: [{ type: 'text', text: 'q3' }] } },
+  { type: 'turn/end', seq: 8, data: { turn: 3 } },
+  {
+    type: 'user/message',
+    seq: 9,
+    data: { role: 'user', source: { kind: 'compact-last' }, content: [{ type: 'text', text: CHECKPOINT_PREAMBLE + '\n\ncard' }] },
+    surfaceOp: { op: 'replace', startSeq: 4, endSeq: 4 },
+    sourceEventSeqs: [4],
+  },
+]
+const frameOnly = computeSlots(sessionOf(frameOnlyEvents, [1, 3, 9, 5, 6, 7]))
+check('frame-only turn takes no slot', frameOnly.slots.map((s) => (s.kind === 'turn' ? 't' + s.turn : 'c' + s.seq)), ['t1', 'c9', 't3'])
+check('frame-only turn counts as hidden', frameOnly.hidden, [2])
+
 process.exit(failures === 0 ? 0 : 1)
