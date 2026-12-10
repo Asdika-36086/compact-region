@@ -1,7 +1,7 @@
 // stats.test.mjs — pure-function checks for the Host statistics.
 // Run from the plugin directory with `npm test` (or `node test/stats.test.mjs`).
 // These fixtures are synthetic; this test does not need a live DSH session.
-import { computeCheckpoints, computeSlots, computeTurns, CHECKPOINT_PREAMBLE, summaryOf } from '../lib/stats.js'
+import { computeCheckpoints, computeSlotRange, computeSlots, computeTurns, CHECKPOINT_PREAMBLE, summaryOf } from '../lib/stats.js'
 
 let failures = 0
 function check(name, actual, expected) {
@@ -123,5 +123,28 @@ const frameOnlyEvents = [
 const frameOnly = computeSlots(sessionOf(frameOnlyEvents, [1, 3, 9, 5, 6, 7]))
 check('frame-only turn takes no slot', frameOnly.slots.map((s) => (s.kind === 'turn' ? 't' + s.turn : 'c' + s.seq)), ['t1', 'c9', 't3'])
 check('frame-only turn counts as hidden', frameOnly.hidden, [2])
+
+// 卡片的"位置"继承自它替换掉的区间，所以它看上去属于被它打断的那一轮。
+// 选中那一轮时不能顺带把卡片卷进范围：只有卡片自己被选中才算。
+const cardOwnEvents = [
+  { type: 'turn/start', seq: 0, data: { turn: 1 } },
+  { type: 'user/message', seq: 1, data: { role: 'user', content: [{ type: 'text', text: 'q1' }] } },
+  { type: 'user/message', seq: 2, data: { role: 'user', content: [{ type: 'text', text: 'q1b' }] } },
+  { type: 'turn/end', seq: 3, data: { turn: 1 } },
+  { type: 'turn/start', seq: 4, data: { turn: 2 } },
+  { type: 'user/message', seq: 5, data: { role: 'user', content: [{ type: 'text', text: 'q2' }] } },
+  { type: 'turn/end', seq: 6, data: { turn: 2 } },
+  {
+    type: 'user/message',
+    seq: 7,
+    data: { role: 'user', source: { kind: 'compact-last' }, content: [{ type: 'text', text: CHECKPOINT_PREAMBLE + '\n\ncard' }] },
+    surfaceOp: { op: 'replace', startSeq: 2, endSeq: 3 },
+    sourceEventSeqs: [2, 3],
+  },
+]
+const cardOwn = sessionOf(cardOwnEvents, [0, 1, 7, 4, 5, 6])
+check('turn range stops before the card', computeSlotRange(cardOwn, ['t:1']), { start: 0, end: 1, count: 2 })
+check('card range is only the card', computeSlotRange(cardOwn, ['c:7']), { start: 7, end: 7, count: 1 })
+check('turn plus card spans both', computeSlotRange(cardOwn, ['t:1', 'c:7']), { start: 0, end: 7, count: 3 })
 
 process.exit(failures === 0 ? 0 : 1)

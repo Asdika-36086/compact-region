@@ -1,6 +1,6 @@
 {
   "name": "compact-region",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Partial compaction for DSH: condense a chosen region of the conversation into one editable checkpoint.",
   "author": "Asdika-36086",
   "icon": "icon.svg",
@@ -25,7 +25,10 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "test": "node test/stats.test.mjs && node test/archive.test.mjs && node test/deep-nest.test.mjs && node test/config.test.mjs && node test/fonts.test.mjs"
+    "build": "node scripts/build-client.mjs",
+    "check:client": "node scripts/build-client.mjs --check",
+    "test:web": "npm run check:client && node test/dsh-web.test.mjs",
+    "test": "npm run check:client && node test/stats.test.mjs && node test/archive.test.mjs && node test/deep-nest.test.mjs && node test/config.test.mjs && node test/fonts.test.mjs && node test/client.test.mjs && node test/host-fixes.test.mjs && node --test test/client-lifecycle.test.mjs test/workflows.test.mjs"
   },
   "type": "module",
   "main": "lib/index.js",
@@ -55,6 +58,7 @@
   "files": [
     "lib/index.js",
     "lib/stats.js",
+    "lib/host/*.js",
     "lib/client.js",
     "lib/langs/*.json",
     "cordis.patch.yml",
@@ -69,6 +73,7 @@
     "@deepseek-ai/schemastery": "*"
   },
   "devDependencies": {
-    "@deepseek-ai/schemastery": "^3.19.0"
+    "@deepseek-ai/schemastery": "^3.19.0",
+    "esbuild": "0.28.2"
   }
 }

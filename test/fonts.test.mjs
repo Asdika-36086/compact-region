@@ -2,12 +2,12 @@
 // 渲染进程带 --lang=zh-CN 时，裸 monospace 解析成新宋体（NSimSun），英文也会用它来画；
 // code/pre 得跟上 DSH 的代码字体栈，卡片和存档面板的正文用应用字体栈。
 import { strict as assert } from 'node:assert'
-import { readFile } from 'node:fs/promises'
+import { CARD_CSS as cardCss, SELECT_STYLE } from '../src/client/styles.js'
 
-const client = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
+const css = cardCss + '\n' + SELECT_STYLE
 
 // 每一条等宽声明都要点名 --ds-font-family-code，通用族只做最后的兜底。
-const codeDeclarations = [...client.matchAll(/font(?:-family)?:[^;}\n]*monospace/g)]
+const codeDeclarations = [...css.matchAll(/font(?:-family)?:[^;}\n]*monospace/g)]
 assert.ok(codeDeclarations.length > 0, '应当认得出等宽声明')
 for (const [declaration] of codeDeclarations) {
   assert.ok(
@@ -15,13 +15,9 @@ for (const [declaration] of codeDeclarations) {
     `等宽声明没有用 DSH 的代码字体栈：${declaration}`,
   )
 }
-assert.equal(client.includes('ui-monospace'), false, 'ui-monospace 在 Chromium 里不是通用族，落到的字体不可控')
+assert.equal(css.includes('ui-monospace'), false, 'ui-monospace 在 Chromium 里不是通用族，落到的字体不可控')
 
 // 卡片自己渲染 markdown：正文规则里必须有 code/pre 的字体声明。
-const cardStart = client.indexOf('var CARD_CSS')
-const cardEnd = client.indexOf('].join', cardStart)
-assert.ok(cardStart > 0 && cardEnd > cardStart, '找不到卡片样式')
-const cardCss = client.slice(cardStart, cardEnd)
 for (const selector of ['.cl-md code{', '.cl-md .cl-md-pre{']) {
   const at = cardCss.indexOf(selector)
   assert.ok(at >= 0, `卡片样式里没有 ${selector.slice(0, -1)}`)
