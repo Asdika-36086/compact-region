@@ -19,12 +19,14 @@ Pick a run of consecutive visible turns in a DSH conversation and condense them 
 
 Press `Esc` or click **Cancel** to leave selection mode. After applying, expand the card to read the summary; **View the conversation log** browses the replaced originals in the right-hand panel.
 
+Each session keeps its own compaction UI and progress. Switching sessions does not interrupt requests; returning restores the selection, progress, errors, or edited preview. The main chat and a sidebar subagent can each show their own compaction UI. This state belongs to the open Web page and does not survive a reload, page close, or plugin unload.
+
 ## Selection rules
 
 - Only consecutive visible turns of the current conversation can be selected, including both ordinary turns and checkpoint cards.
 - A single ordinary turn is a valid selection; a single checkpoint card is not. To compress a checkpoint again, select it together with a neighbouring turn.
 - A turn that is still running cannot be compressed; wait for it to finish.
-- The range and the summary both follow the current context. Review the summary before applying, especially facts, file paths, commands and open tasks.
+- If content inside the selected range changes after the preview, Apply is rejected. Regenerate the summary, and review facts, file paths, commands, and open tasks before applying.
 
 ## Install and enable
 
@@ -77,7 +79,7 @@ Copy the shape from [lib/langs/en.json](lib/langs/en.json): `prompt` is the inst
 ## Data and caveats
 
 - Applying a checkpoint never deletes events from the session log. It appends a replacement checkpoint and keeps the chosen span out of later model context.
-- To generate a summary the plugin sends the visible conversation up to the end of the chosen range to the model the session is using, with the summary instruction appended. Judge that against the privacy and data policy of the model service you use.
+- To generate a summary the plugin sends the visible conversation up to the end of the chosen range, including relevant tool calls and results, to the model the session is using, with the summary instruction appended. Judge that against the privacy and data policy of the model service you use.
 - The replaced originals remain available through the card's log entry.
 - The hide layer works through client-side DOM styling, which can affect scroll height and paging. If a card's position or the scrolling looks wrong, reopen the conversation to check.
 - Inactive older sessions can still be read for turns and archives; generating a summary and applying a checkpoint require a live session.
@@ -90,13 +92,15 @@ Copy the shape from [lib/langs/en.json](lib/langs/en.json): `prompt` is the inst
 
 ## Development and testing
 
-You need Node.js (ES modules; no third-party test dependencies). From the plugin directory:
+Use Node.js 22.19.0 or newer. From the plugin directory:
 
 ```sh
+npm ci
+npm run build
 npm test
 ```
 
-The tests use Node's built-in `node:assert` and synthetic session events: they never start DSH, call a model, or touch a real session. They cover turn and checkpoint statistics, archive data, and nested archives. Host/client integration and UI changes still need manual verification in an isolated DSH session. Never put real conversations, credentials or API keys into test fixtures.
+On Windows with DSH Desktop installed, `npm run test:web` tests the packed bundle in a temporary DSH Web profile. It verifies archives, stale-preview handling, and Apply with synthetic sessions and a fixed local summary. Actual browser interactions still require a check in an isolated session. See [Contributing](CONTRIBUTING.md).
 
 ## License
 

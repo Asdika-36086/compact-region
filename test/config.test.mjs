@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert'
 import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { FALLBACK_UI, SETTINGS_TEXT } from '../src/client/i18n.js'
 
 const home = await mkdtemp(join(tmpdir(), 'compact-region-home-'))
 process.env.DSH_HOME = home
@@ -106,16 +107,10 @@ try {
 
 // 面板文案的两种语言必须逐条对齐：漏一条翻译，界面语言切过去就会露出键名。
 {
-  const client = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
-  const counts = new Map()
-  for (const match of client.matchAll(/'(card|error)\.[a-zA-Z0-9]+':/g)) {
-    const key = match[0].slice(1, -2)
-    counts.set(key, (counts.get(key) ?? 0) + 1)
-  }
-  assert.ok(counts.size >= 10, '应当认得出面板文案的键')
-  const missing = [...counts.entries()].filter(([, count]) => count !== 2).map(([key]) => key)
-  assert.deepEqual(missing, [], `这些键没有同时出现在中英两份里：${missing.join(', ')}`)
-  console.log(`ok   面板文案中英各一份，共 ${counts.size} 条`)
+  const keys = Object.keys(SETTINGS_TEXT.en).sort()
+  assert.ok(keys.length >= 10, '应当认得出面板文案的键')
+  assert.deepEqual(Object.keys(SETTINGS_TEXT.zh).sort(), keys, '中英两份面板文案的键必须相同')
+  console.log(`ok   面板文案中英各一份，共 ${keys.length} 条`)
 }
 
 // 随包发布的两份语言包必须键对齐；代码里的英文兜底也要跟 en.json 一模一样，
@@ -130,24 +125,9 @@ try {
   assert.equal(zh.prompt.template.includes('{end}'), false, '模板不该再有终点占位符')
   assert.ok(en.prompt.template.includes('{start}'), '英文模板要有起点占位符')
 
-  const client = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
-  const marker = 'var FALLBACK_UI = {'
-  const start = client.indexOf(marker)
-  assert.ok(start >= 0, '找不到英文兜底表')
-  let depth = 0
-  let end = -1
-  for (let i = start + marker.length - 1; i < client.length; i += 1) {
-    if (client[i] === '{') depth += 1
-    else if (client[i] === '}') {
-      depth -= 1
-      if (depth === 0) { end = i + 1; break }
-    }
-  }
-  assert.ok(end > 0, '兜底表没有闭合')
-  const fallback = eval('(' + client.slice(start + marker.length - 1, end) + ')')
   // 客户端用到的每一条都要和 en.json 对上；en.json 里只给宿主用的几条可以多出来。
-  for (const [key, value] of Object.entries(fallback)) assert.equal(en.ui[key], value, `兜底表里的 ${key} 和 en.json 不一致`)
-  const hostOnly = Object.keys(en.ui).filter((key) => !(key in fallback)).sort()
+  for (const [key, value] of Object.entries(FALLBACK_UI)) assert.equal(en.ui[key], value, `兜底表里的 ${key} 和 en.json 不一致`)
+  const hostOnly = Object.keys(en.ui).filter((key) => !(key in FALLBACK_UI)).sort()
   assert.deepEqual(hostOnly, ['errEmptyHistory', 'errNoModel', 'errStaleRange'])
   console.log('ok   内置语言包键对齐，代码里的英文兜底与 en.json 一致')
 }

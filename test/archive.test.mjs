@@ -2,6 +2,7 @@
 // so it keeps roles, tool calls, and their outputs — not one flat transcript.
 import { strict as assert } from 'node:assert'
 import { archiveOf } from '../lib/index.js'
+import { archiveOfCheckpoint } from '../lib/host/archive.js'
 
 const events = [
   { seq: 0, type: 'turn/start', data: { turn: 1 } },
@@ -98,5 +99,95 @@ assert.equal(nestedHides.items[0].text, 'keep')
 const outOfRange = archiveOf(session, 20, 30)
 assert.equal(outOfRange.items.length, 0)
 
+// 失败轮次在日志里只有一条带 reason 的 turn/end，没有任何正文。
+// 不把它记进存档，卡片就等于把这次失败吞掉了。
+const failed = archiveOf(
+  {
+    seq: 4,
+    eventAt: (seq) =>
+      [
+        null,
+        { seq: 1, type: 'user/message', data: { content: [{ type: 'text', text: 'do the thing' }], source: { kind: 'user' } } },
+        { seq: 2, type: 'turn/end', data: { turn: 1, reason: { kind: 'error', error: { message: 'API key invalid', code: 'AUTH' } } } },
+        null,
+      ][seq],
+  },
+  1,
+  2,
+)
+assert.deepEqual(failed.items.map((item) => item.kind), ['user', 'turn-error'])
+assert.equal(failed.items[1].text, 'turn 1: API key invalid (AUTH)')
+
+const signOut = archiveOf(
+  {
+    seq: 2,
+    eventAt: (seq) =>
+      [
+        null,
+        { seq: 1, type: 'turn/end', data: { turn: 4, reason: { kind: 'aborted', reason: { kind: 'hook', reason: 'deepseek-account/signed-out' } } } },
+      ][seq],
+  },
+  1,
+  1,
+)
+assert.equal(signOut.items[0].kind, 'turn-error')
+assert.match(signOut.items[0].text, /signed out/)
+
+// 正常结束（没有 reason，或 reason 是普通的 stop）不该产生失败条目。
+const clean = archiveOf(
+  {
+    seq: 2,
+    eventAt: (seq) =>
+      [
+        null,
+        { seq: 1, type: 'turn/end', data: { turn: 9, reason: { kind: 'stop' } } },
+      ][seq],
+  },
+  1,
+  1,
+)
+assert.equal(clean.items.length, 0)
+
+// DSH assigns seq in log order, but a replacement takes the position of what
+// it removed. These fixtures keep the actual surface markers on each message.
+const user = (seq, text) => ({ seq, type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'user' }, content: [{ type: 'text', text }] } })
+const checkpoint = (seq, startSeq, endSeq, sourceEventSeqs, kind = 'compact-region') => ({
+  ...user(seq, `card-${seq}`),
+  surfaceOp: { op: 'replace', startSeq, endSeq },
+  sourceEventSeqs,
+  data: { source: { kind }, content: [{ type: 'text', text: `card-${seq}` }] },
+})
+const logOf = (events) => ({ seq: events.length, eventAt: (seq) => events[seq] })
+const first = user(0, 'first original')
+const middle = user(1, 'middle original')
+const last = user(2, 'last original')
+
+const reversed = logOf([first, middle, last, checkpoint(3, 0, 1, [0, 1]), checkpoint(4, 3, 2, [3, 2])])
+assert.deepEqual(archiveOfCheckpoint(reversed, 4).items.map(({ seq }) => seq), [3, 2])
+assert.deepEqual(archiveOf(reversed, 3, 2), archiveOfCheckpoint(reversed, 4), 'old links find the exact owning checkpoint')
+assert.deepEqual(archiveOfCheckpoint(reversed, 3).items.map(({ text }) => text), ['first original', 'middle original'])
+assert.equal(archiveOfCheckpoint(reversed, 1), null, 'a regular event is not an archive identifier')
+
+const increasing = logOf([first, middle, last, checkpoint(3, 1, 1, [1]), checkpoint(4, 0, 2, [0, 3, 2])])
+assert.deepEqual(archiveOfCheckpoint(increasing, 4).items.map(({ seq }) => seq), [0, 3, 2], 'a nested card can lie numerically outside both endpoints')
+
+// A foreign writer may cite extra sources and choose their order. Replaying
+// the prefix must still find the immediate children in surface order.
+const foreign = logOf([first, middle, last, checkpoint(3, 0, 1, [1, 0], 'compact-last'), checkpoint(4, 3, 2, [2, 0, 3], 'compact-last')])
+assert.deepEqual(archiveOfCheckpoint(foreign, 4).items.map(({ seq }) => seq), [3, 2])
+assert.deepEqual(archiveOfCheckpoint(foreign, 3).items.map(({ seq }) => seq), [0, 1])
+
+const archivedFailure = logOf([
+  { seq: 0, type: 'turn/start', data: { turn: 1 } },
+  user(1, 'failed request'),
+  { seq: 2, type: 'turn/end', data: { turn: 1, reason: { kind: 'error', error: { message: 'fixture failed' } } } },
+  checkpoint(3, 1, 1, [1]),
+  user(4, 'more context'),
+  checkpoint(5, 3, 4, [3, 4]),
+])
+assert.deepEqual(archiveOfCheckpoint(archivedFailure, 5).items.map(({ kind }) => kind), ['checkpoint', 'user'])
+assert.deepEqual(archiveOfCheckpoint(archivedFailure, 3).items.map(({ kind }) => kind), ['user', 'turn-error'])
+
 console.log('ok   archiveOf keeps roles, tool calls and outputs, skips checkpoints')
 console.log('ok   archiveOf tolerates an out-of-range span')
+console.log('ok   archiveOf records turn failures that carry no message of their own')
