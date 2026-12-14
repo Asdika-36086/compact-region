@@ -97,13 +97,14 @@ function failureCode(result, code) {
   assert.equal(result.error.code, `compact-region/${code}`)
 }
 
-async function testRpcAdmission(connection, expectedStatus, expectedCalls) {
+async function testRpcAdmission(connection, expectedStatus, expectedCalls, peer) {
   let route
   let calls = 0
   serveRpc({ register(value) { route = value } }, connection, async () => {
     calls += 1
     return { ok: true, value: 'allowed' }
   })
+  assert.equal(route.auth, 'required')
   const req = {
     method: 'POST', url: '/compact-region/turns', headers: { 'content-type': 'application/json' },
     async *[Symbol.asyncIterator]() { yield JSON.stringify({ type: 'client-request', rpcId: 'test', method: 'turns', payload: {} }) },
@@ -112,18 +113,26 @@ async function testRpcAdmission(connection, expectedStatus, expectedCalls) {
     writeHead(status) { this.status = status },
     end(body) { this.body = body },
   }
-  await route.handler(req, res)
+  await route.handler(req, res, peer)
   assert.equal(res.status, expectedStatus)
   assert.equal(calls, expectedCalls)
   if (expectedStatus !== 200) assert.equal(res.body, expectedStatus === 401 ? 'unauthorized' : 'forbidden')
 }
 
 {
-  const peer = { id: 'owner' }
+  const peer = { id: 'owner', principal: { kind: 'owner' } }
+  // DSH 0.3+ WebServer 已认证时直接给出 peer，不再重复调用 admit。
+  await testRpcAdmission({ admit() { throw new Error('must not be called') } }, 200, 1, peer)
+  await testRpcAdmission({ admit() { throw new Error('must not be called') } }, 403, 0, { id: 'guest', principal: { kind: 'shared' } })
+  await testRpcAdmission({ admit: () => ({ rejection: 401 }) }, 401, 0)
+  for (const badPeer of [null, 'owner', 1, [], {}, { id: 'owner' }, { principal: null }]) {
+    await testRpcAdmission({ admit() { throw new Error('must not be called') } }, 403, 0, badPeer)
+  }
   await testRpcAdmission({ admit: () => ({ peer }) }, 200, 1)
   for (const status of [401, 403]) await testRpcAdmission({ admit: () => ({ rejection: status }) }, status, 0)
   const badResults = [undefined, null, false, 1, 'peer', [], {}, { peer: undefined }, { peer: null },
-    { peer: 'owner' }, { peer: [] }, { rejection: 200 }, { rejection: 500 }, { peer, rejection: 401 },
+    { peer: 'owner' }, { peer: [] }, { peer: { id: 'guest', principal: { kind: 'shared' } } },
+    { rejection: 200 }, { rejection: 500 }, { peer, rejection: 401 },
     Promise.resolve({ peer }), Promise.reject(new Error('async admission failed')),
     { peer, then(resolve) { resolve({ peer }) } }]
   await testRpcAdmission({}, 403, 0)

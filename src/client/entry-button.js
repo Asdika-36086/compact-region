@@ -1,9 +1,11 @@
 import { bindChatView, chatFlow, chatRows, isChatViewCurrent, observeChat, USER_ROW } from './chat-dom.js'
 
-/** The shipped user row has an action bar, but no nonexclusive action slot. */
+/** The shipped user row has an action bar; newer DSH wraps list-slot actions in item roots. */
 function findButtonContainer(row) {
   const buttons = row.querySelectorAll('button:not([data-compact-region-entry])')
-  return buttons[buttons.length - 1]?.parentElement ?? null
+  let container = buttons[buttons.length - 1]?.parentElement ?? null
+  while (container && container.hasAttribute('data-slot-item')) container = container.parentElement
+  return container
 }
 
 function samePortals(before, after) {

@@ -188,6 +188,36 @@ const archivedFailure = logOf([
 assert.deepEqual(archiveOfCheckpoint(archivedFailure, 5).items.map(({ kind }) => kind), ['checkpoint', 'user'])
 assert.deepEqual(archiveOfCheckpoint(archivedFailure, 3).items.map(({ kind }) => kind), ['user', 'turn-error'])
 
+const archivedImage = archiveOf(
+  {
+    seq: 2,
+    eventAt: (seq) =>
+      [
+        null,
+        {
+          seq: 1,
+          type: 'user/message',
+          data: {
+            source: { kind: 'user' },
+            content: [{
+              type: 'image',
+              attachment: {
+                attachmentId: 'img-1', mediaType: 'image/png', bytes: 321, width: 640, height: 480,
+                name: 'screen.png', originalDimensions: { width: 1280, height: 960 },
+              },
+            }],
+          },
+        },
+      ][seq],
+  },
+  1,
+  1,
+)
+assert.deepEqual(archivedImage.items[0], {
+  kind: 'image', seq: 1, attachmentId: 'img-1', mediaType: 'image/png', bytes: 321,
+  width: 640, height: 480, name: 'screen.png', originalDimensions: { width: 1280, height: 960 },
+})
+
 console.log('ok   archiveOf keeps roles, tool calls and outputs, skips checkpoints')
 console.log('ok   archiveOf tolerates an out-of-range span')
 console.log('ok   archiveOf records turn failures that carry no message of their own')
