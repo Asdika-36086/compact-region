@@ -35,7 +35,7 @@ This plugin ships as a DSH **bundle**: `dsh.bundle.patch` in `package.json` poin
 Requirements:
 
 - A DSH build that includes the plugin manager (the **Plugins** page in the sidebar) and supports Web client plugins;
-- Developed and tested on DSH 0.2.x. Other versions are unverified — if install reports an incompatible version, please open an issue with your DSH version.
+- Developed and tested on DSH 0.3.x (verified on 0.3.0-rc.2), with a compatibility fallback for the older 0.2.x route authentication. If install reports an incompatible version, please open an issue with your DSH version.
 
 ### Option 1: install from the Web UI (recommended)
 

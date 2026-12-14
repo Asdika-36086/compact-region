@@ -114,7 +114,9 @@ try {
       body: JSON.stringify({ type: 'client-request', rpcId: id, method, payload }),
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     })
-    assert.equal(result.status, 200, `${method}: HTTP ${result.status}`)
+    if (result.status !== 200) {
+      throw new Error(`${method}: HTTP ${result.status}: ${await result.text()}`)
+    }
     const body = await result.json()
     assert.equal(body.rpcId, id)
     return body

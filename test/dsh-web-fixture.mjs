@@ -2,7 +2,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 
 export const name = 'compact-region-web-fixture'
-export const inject = ['llm', 'sessions', 'sessionPersistence', 'workspaceRegistry']
+export const inject = ['llm', 'sessions', 'sessionData', 'workspaceRegistry']
 
 export const SESSION_ID = '00000000-0000-4000-8000-000000000001'
 export const COLD_SESSION_ID = '00000000-0000-4000-8000-000000000002'
@@ -106,34 +106,39 @@ export async function apply(ctx) {
   ctx.effect(() => ctx.llm.registerAdapter([PROVIDER], adapter), 'fixture model adapter')
   const cwd = process.cwd()
   const workspace = await ctx.workspaceRegistry.create(cwd, WORKSPACE_TITLE)
-  const session = ctx.sessions.create(SESSION_ID, { meta: { cwd } })
-  for (const [index, turn] of TURNS.entries()) seedTurn(session, index + 1, turn)
-  await ctx.sessions.flush(session)
+
+  async function enterSession(id) {
+    const data = await ctx.sessionData.create(id, { cwd })
+    const session = ctx.sessions.prepare(data, { mode: 'create' })
+    await data.flush()
+    const detach = ctx.sessions.enter(session)
+    ctx.sessions.announce(session)
+    return { data, session, detach }
+  }
+
+  const main = await enterSession(SESSION_ID)
+  for (const [index, turn] of TURNS.entries()) seedTurn(main.session, index + 1, turn)
   await workspace.attachSession(SESSION_ID)
+  ctx.effect(() => async () => {
+    main.detach()
+    await main.data.close()
+  }, 'fixture main session')
 
-  const workflow = ctx.sessions.create(WORKFLOW_SESSION_ID, { meta: { cwd } })
-  seedTurn(workflow, 1, TURNS[0])
-  await ctx.sessions.flush(workflow)
+  const workflow = await enterSession(WORKFLOW_SESSION_ID)
+  seedTurn(workflow.session, 1, TURNS[0])
   await workspace.attachSession(WORKFLOW_SESSION_ID)
+  ctx.effect(() => async () => {
+    workflow.detach()
+    await workflow.data.close()
+  }, 'fixture workflow session')
 
-  const cold = ctx.sessions.prepare(COLD_SESSION_ID, { meta: { cwd } })
-  const detach = ctx.sessions.enter(cold)
-  try {
-    ctx.sessions.announce(cold)
-    seedTurn(cold, 1, TURNS[0])
-    const [from, to] = cold.surface.nodes.slice(1)
-    cold.append('user/message', {
-      id: 'compact-region-cold-checkpoint', role: 'user', content: [textBlock('cold checkpoint')], source: { kind: 'compact-region' },
-    }, { surfaceOp: { op: 'replace', startSeq: from, endSeq: to }, sourceEventSeqs: [from, to] })
-  } finally {
-    detach()
-  }
-  const handle = await ctx.sessionPersistence.create(cold.header)
-  try {
-    await handle.append(cold.snapshotEvents())
-    await handle.flush()
-  } finally {
-    await handle.close()
-  }
+  const cold = await enterSession(COLD_SESSION_ID)
+  seedTurn(cold.session, 1, TURNS[0])
+  const [from, to] = cold.session.surface.nodes.slice(1)
+  cold.session.append('user/message', {
+    id: 'compact-region-cold-checkpoint', role: 'user', content: [textBlock('cold checkpoint')], source: { kind: 'compact-region' },
+  }, { surfaceOp: { op: 'replace', startSeq: from, endSeq: to }, sourceEventSeqs: [from, to] })
+  cold.detach()
+  await cold.data.close()
   await workspace.attachSession(COLD_SESSION_ID)
 }

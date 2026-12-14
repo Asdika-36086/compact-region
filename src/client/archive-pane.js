@@ -62,7 +62,7 @@ export function createArchivePane({ React, h, uiText, CardView }) {
       body)
   }
 
-  /** 存档里的一张图：按 attachmentId 向会话要字节，转成 blob URL 显示。 */
+  /** 存档里的一张图：把完整附件引用交给会话读字节，再转成 blob URL 显示。 */
   function ArchiveImage(props) {
     var srcState = React.useState('')
     var src = srcState[0]
@@ -80,7 +80,19 @@ export function createArchivePane({ React, h, uiText, CardView }) {
         setFail(uiText('errRead'))
         return undefined
       }
-      session.readAttachment(props.attachmentId).then(function (result) {
+      // DSH 0.2.1+ 要求完整 ImageAttachmentRef（含 bytes），不能只传 attachmentId。
+      var ref = {
+        attachmentId: props.attachmentId,
+        mediaType: props.mediaType || '',
+        bytes: Number.isFinite(props.bytes) ? props.bytes : 0,
+        width: Number.isFinite(props.width) ? props.width : 0,
+        height: Number.isFinite(props.height) ? props.height : 0
+      }
+      if (typeof props.name === 'string' && props.name.length > 0) ref.name = props.name
+      if (props.originalDimensions !== null && typeof props.originalDimensions === 'object') {
+        ref.originalDimensions = props.originalDimensions
+      }
+      session.readAttachment(ref).then(function (result) {
         if (cancelled) return
         var raw = result && result.ok === true && result.value ? result.value.data : undefined
         if (raw === undefined || raw === null) {
@@ -105,7 +117,7 @@ export function createArchivePane({ React, h, uiText, CardView }) {
           try { URL.revokeObjectURL(url) } catch (error) {}
         }
       }
-    }, [props.attachmentId])
+    }, [props.attachmentId, props.mediaType, props.bytes, props.width, props.height, props.name, props.originalDimensions])
 
     if (fail !== '') return h('div', { className: 'crx-img-fail' }, fail)
     if (src === '') return h('div', { className: 'crx-img-fail' }, uiText('loading'))
@@ -164,8 +176,11 @@ export function createArchivePane({ React, h, uiText, CardView }) {
         sessionId: host.sessionId,
         attachmentId: item.attachmentId,
         mediaType: item.mediaType,
+        bytes: item.bytes,
         width: item.width,
-        height: item.height
+        height: item.height,
+        name: item.name,
+        originalDimensions: item.originalDimensions
       })
     }
     if (item.kind === 'checkpoint') {
